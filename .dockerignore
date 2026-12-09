@@ -1,0 +1,15 @@
+.env
+.mcp.json
+.venv/
+__pycache__/
+*.pyc
+.git/
+lesson5_sample_cards/
+test_images/
+*.jpg
+*.jpeg
+*.png
+*.webp
+*.gif
+*.heic
+.DS_Store

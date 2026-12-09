@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Vision Photo Steward</title>
+<style>
+  :root { --bg:#f6f5f2; --card:#fff; --ink:#1d1d1f; --muted:#6b6b70; --line:#e3e1dc; --accent:#2f6b4f; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background:var(--bg); color:var(--ink); }
+  main { max-width: 880px; margin: 0 auto; padding: 40px 20px 60px; }
+  h1 { font-size: 28px; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 28px; }
+  #drop { border: 2px dashed var(--line); border-radius: 14px; background: var(--card); padding: 36px; text-align: center; cursor: pointer; transition: border-color .15s; }
+  #drop.over { border-color: var(--accent); }
+  #drop p { margin: 6px 0; color: var(--muted); }
+  #drop strong { color: var(--ink); }
+  input[type=file] { display: none; }
+  .grid { display: grid; grid-template-columns: 300px 1fr; gap: 20px; margin-top: 24px; }
+  @media (max-width: 720px) { .grid { grid-template-columns: 1fr; } }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 18px; }
+  #preview { width: 100%; border-radius: 8px; display: block; }
+  .label { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 4px; }
+  .block { margin-bottom: 18px; }
+  .block:last-child { margin-bottom: 0; }
+  #category { display: inline-block; background: #e6efe9; color: var(--accent); font-weight: 600; padding: 3px 10px; border-radius: 999px; }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; }
+  td { border-top: 1px solid var(--line); padding: 6px 8px 6px 0; vertical-align: top; }
+  td:first-child { color: var(--muted); white-space: nowrap; width: 1%; padding-right: 16px; }
+  .fname { display: flex; gap: 8px; align-items: center; }
+  code { background: #f1f0ec; padding: 6px 10px; border-radius: 6px; font-size: 14px; flex: 1; word-break: break-all; }
+  button { border: 1px solid var(--line); background: var(--card); border-radius: 6px; padding: 6px 12px; cursor: pointer; font: inherit; font-size: 14px; }
+  .status { margin-top: 18px; color: var(--muted); }
+  .error { color: #b3261e; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>AI Vision Photo Steward</h1>
+  <p class="sub">Upload an image to get its category, a summary of its text, structured tags and a suggested filename.</p>
+
+  <label id="drop">
+    <input type="file" id="file" accept="image/jpeg,image/png,image/webp,image/gif">
+    <p><strong>Click to choose an image</strong> or drag it here</p>
+    <p>JPEG, PNG, WebP or GIF, up to 10 MB</p>
+  </label>
+
+  <p class="status" id="status" hidden></p>
+
+  <div class="grid" id="result" hidden>
+    <div class="card"><img id="preview" alt="Uploaded image"></div>
+    <div class="card">
+      <div class="block"><p class="label">Category</p><span id="category"></span></div>
+      <div class="block"><p class="label">Summary</p><div id="summary"></div></div>
+      <div class="block"><p class="label">Tags</p><table id="tags"></table></div>
+      <div class="block"><p class="label">Suggested filename</p>
+        <div class="fname"><code id="filename"></code><button id="copy" type="button">Copy</button></div>
+      </div>
+    </div>
+  </div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const drop = $("drop"), input = $("file"), statusEl = $("status");
+
+function setStatus(text, isError) {
+  statusEl.hidden = !text;
+  statusEl.textContent = text || "";
+  statusEl.classList.toggle("error", !!isError);
+}
+
+async function analyze(file) {
+  if (!file) return;
+  $("result").hidden = true;
+  $("preview").src = URL.createObjectURL(file);
+  setStatus("Analyzing " + file.name + "…");
+  const form = new FormData();
+  form.append("file", file);
+  try {
+    const res = await fetch("/api/analyze", { method: "POST", body: form });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Request failed");
+    $("category").textContent = data.category || "—";
+    $("summary").textContent = data.summary || "—";
+    const table = $("tags");
+    table.replaceChildren();
+    const entries = Object.entries(data.tags || {});
+    if (!entries.length) table.innerHTML = "<tr><td>—</td><td></td></tr>";
+    for (const [k, v] of entries) {
+      const tr = document.createElement("tr");
+      const a = document.createElement("td"), b = document.createElement("td");
+      a.textContent = k.replace(/_/g, " ");
+      b.textContent = Array.isArray(v) ? v.join(", ") : (typeof v === "object" && v ? JSON.stringify(v) : String(v));
+      tr.append(a, b);
+      table.append(tr);
+    }
+    $("filename").textContent = data.filename;
+    $("result").hidden = false;
+    setStatus("");
+  } catch (err) {
+    setStatus("Error: " + err.message, true);
+  }
+}
+
+input.addEventListener("change", () => analyze(input.files[0]));
+["dragenter", "dragover"].forEach(e => drop.addEventListener(e, ev => { ev.preventDefault(); drop.classList.add("over"); }));
+["dragleave", "drop"].forEach(e => drop.addEventListener(e, ev => { ev.preventDefault(); drop.classList.remove("over"); }));
+drop.addEventListener("drop", ev => analyze(ev.dataTransfer.files[0]));
+$("copy").addEventListener("click", async () => {
+  await navigator.clipboard.writeText($("filename").textContent);
+  $("copy").textContent = "Copied";
+  setTimeout(() => $("copy").textContent = "Copy", 1200);
+});
+</script>
+</body>
+</html>
